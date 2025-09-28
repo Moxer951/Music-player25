@@ -18,7 +18,7 @@
             margin: 0;
             padding: 0;
             box-sizing: border-box;
-            font-family: 'Vazir', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         }
 
         body {
@@ -395,6 +395,24 @@
                 height: 200px;
             }
         }
+
+        .status-message {
+            text-align: center;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .success {
+            background: rgba(0, 184, 148, 0.2);
+            color: var(--success-color);
+        }
+
+        .error {
+            background: rgba(214, 48, 49, 0.2);
+            color: var(--danger-color);
+        }
     </style>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -418,6 +436,7 @@
                     <p>فرم‌های پشتیبانی شده: MP3, WAV, OGG</p>
                     <p>حداکثر حجم فایل: 50MB</p>
                 </div>
+                <div id="upload-status"></div>
             </section>
 
             <section class="player-section">
@@ -427,8 +446,8 @@
                         <img src="https://images.unsplash.com/photo-1470225620780-dba8ba36b745?ixlib=rb-4.0.3&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D&auto=format&fit=crop&w=1000&q=80" alt="Album Art" id="album-art">
                     </div>
                     <div class="song-info">
-                        <h3 class="song-title" id="song-title">نام آهنگ</h3>
-                        <p class="song-artist" id="song-artist">نام هنرمند</p>
+                        <h3 class="song-title" id="song-title">هنوز آهنگی انتخاب نشده</h3>
+                        <p class="song-artist" id="song-artist">یک فایل صوتی آپلود کنید</p>
                     </div>
                 </div>
 
@@ -468,14 +487,19 @@
                 </div>
 
                 <div class="visualizer" id="visualizer">
-                    <!-- ویژوالایزر با جاوااسکریپت تولید می‌شود -->
+                    <canvas id="visualizer-canvas"></canvas>
+                </div>
+                <div id="player-status" class="status-message">
+                    برای شروع، یک فایل صوتی آپلود کنید
                 </div>
             </section>
 
             <section class="playlist-section">
                 <h2>لیست پخش</h2>
                 <div class="playlist" id="playlist">
-                    <!-- آیتم‌های لیست پخش با جاوااسکریپت اضافه می‌شوند -->
+                    <div class="status-message">
+                        لیست پخش خالی است
+                    </div>
                 </div>
             </section>
         </div>
@@ -485,6 +509,7 @@
         // عناصر DOM
         const fileInput = document.getElementById('file-input');
         const uploadArea = document.getElementById('upload-area');
+        const uploadStatus = document.getElementById('upload-status');
         const albumArt = document.getElementById('album-art');
         const songTitle = document.getElementById('song-title');
         const songArtist = document.getElementById('song-artist');
@@ -500,7 +525,9 @@
         const volumeSlider = document.getElementById('volume-slider');
         const volumeProgress = document.getElementById('volume-progress');
         const visualizer = document.getElementById('visualizer');
+        const visualizerCanvas = document.getElementById('visualizer-canvas');
         const playlist = document.getElementById('playlist');
+        const playerStatus = document.getElementById('player-status');
 
         // وضعیت پخش کننده
         let isPlaying = false;
@@ -510,47 +537,53 @@
         let songs = [];
 
         // ایجاد کنتکس صوتی و آنالایزر
-        const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-        let analyser = audioContext.createAnalyser();
+        let audioContext = null;
+        let analyser = null;
         let source = null;
-        let audio = new Audio();
+        const audio = new Audio();
         
-        // تنظیمات آنالایزر
-        analyser.fftSize = 256;
-        const bufferLength = analyser.frequencyBinCount;
-        const dataArray = new Uint8Array(bufferLength);
+        // تنظیمات اولیه صدا
+        audio.volume = 0.7;
+        volumeProgress.style.width = '70%';
 
         // ویژوالایزر
-        function createVisualizer() {
-            visualizer.innerHTML = '';
-            const canvas = document.createElement('canvas');
-            canvas.width = visualizer.offsetWidth;
-            canvas.height = visualizer.offsetHeight;
-            visualizer.appendChild(canvas);
+        function initVisualizer() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+            }
             
-            const ctx = canvas.getContext('2d');
+            const canvasCtx = visualizerCanvas.getContext('2d');
+            visualizerCanvas.width = visualizer.offsetWidth;
+            visualizerCanvas.height = visualizer.offsetHeight;
+            
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
             
             function draw() {
+                if (!analyser) return;
+                
                 requestAnimationFrame(draw);
                 
                 analyser.getByteFrequencyData(dataArray);
                 
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                canvasCtx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                canvasCtx.fillRect(0, 0, visualizerCanvas.width, visualizerCanvas.height);
                 
-                const barWidth = (canvas.width / bufferLength) * 2.5;
+                const barWidth = (visualizerCanvas.width / bufferLength) * 2.5;
                 let barHeight;
                 let x = 0;
                 
                 for(let i = 0; i < bufferLength; i++) {
                     barHeight = dataArray[i] / 2;
                     
-                    const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+                    const gradient = canvasCtx.createLinearGradient(0, 0, 0, visualizerCanvas.height);
                     gradient.addColorStop(0, '#6c5ce7');
                     gradient.addColorStop(1, '#a29bfe');
                     
-                    ctx.fillStyle = gradient;
-                    ctx.fillRect(x, canvas.height - barHeight, barWidth, barHeight);
+                    canvasCtx.fillStyle = gradient;
+                    canvasCtx.fillRect(x, visualizerCanvas.height - barHeight, barWidth, barHeight);
                     
                     x += barWidth + 1;
                 }
@@ -565,54 +598,83 @@
                 currentSongIndex = index;
             }
             
+            // آزاد کردن URL قبلی برای جلوگیری از نشت حافظه
+            if (audio.src) {
+                URL.revokeObjectURL(audio.src);
+            }
+            
             audio.src = URL.createObjectURL(song.file);
             songTitle.textContent = song.title;
             songArtist.textContent = song.artist;
-            albumArt.classList.add('rotating');
             
-            if (!isPlaying) {
-                playPauseBtn.querySelector('i').classList.remove('fa-play');
-                playPauseBtn.querySelector('i').classList.add('fa-pause');
-                isPlaying = true;
-            }
+            // راه‌اندازی ویژوالایزر
+            initVisualizer();
             
             // اتصال صدا به آنالایزر
             if (source) {
                 source.disconnect();
             }
-            source = audioContext.createMediaElementSource(audio);
-            source.connect(analyser);
-            analyser.connect(audioContext.destination);
             
-            createVisualizer();
+            if (audioContext && analyser) {
+                source = audioContext.createMediaElementSource(audio);
+                source.connect(analyser);
+                analyser.connect(audioContext.destination);
+            }
             
             // بروزرسانی لیست پخش
             updatePlaylist();
             
-            audio.play().catch(e => {
-                console.log("خطا در پخش آهنگ:", e);
+            playerStatus.textContent = `آماده پخش: ${song.title}`;
+            playerStatus.className = 'status-message success';
+            
+            // پخش خودکار پس از بارگذاری
+            audio.play().then(() => {
+                isPlaying = true;
+                playPauseBtn.querySelector('i').classList.remove('fa-play');
+                playPauseBtn.querySelector('i').classList.add('fa-pause');
+                albumArt.classList.add('rotating');
+                playerStatus.textContent = `در حال پخش: ${song.title}`;
+            }).catch(e => {
+                console.log("خطا در پخش خودکار:", e);
+                playerStatus.textContent = `برای پخش، دکمه پلی را بزنید: ${song.title}`;
+                playerStatus.className = 'status-message';
             });
         }
 
         // پخش یا توقف آهنگ
         function togglePlayPause() {
-            if (songs.length === 0) return;
+            if (songs.length === 0) {
+                playerStatus.textContent = 'لطفاً ابتدا یک فایل صوتی آپلود کنید';
+                playerStatus.className = 'status-message error';
+                return;
+            }
             
             if (isPlaying) {
                 audio.pause();
                 playPauseBtn.querySelector('i').classList.remove('fa-pause');
                 playPauseBtn.querySelector('i').classList.add('fa-play');
                 albumArt.classList.add('paused');
+                playerStatus.textContent = `متوقف شده: ${songs[currentSongIndex].title}`;
+                isPlaying = false;
             } else {
+                // اگر AudioContext در حالت suspended است، آن را resume کنید
+                if (audioContext && audioContext.state === 'suspended') {
+                    audioContext.resume();
+                }
+                
                 audio.play().then(() => {
                     playPauseBtn.querySelector('i').classList.remove('fa-play');
                     playPauseBtn.querySelector('i').classList.add('fa-pause');
                     albumArt.classList.remove('paused');
+                    playerStatus.textContent = `در حال پخش: ${songs[currentSongIndex].title}`;
+                    playerStatus.className = 'status-message success';
+                    isPlaying = true;
                 }).catch(e => {
                     console.log("خطا در پخش آهنگ:", e);
+                    playerStatus.textContent = 'خطا در پخش آهنگ. لطفاً دوباره تلاش کنید.';
+                    playerStatus.className = 'status-message error';
                 });
             }
-            isPlaying = !isPlaying;
         }
 
         // آهنگ بعدی
@@ -642,27 +704,28 @@
         }
 
         // بروزرسانی نوار پیشرفت
-        function updateProgress(e) {
-            const { duration, currentTime } = e.srcElement;
-            const progressPercent = (currentTime / duration) * 100;
-            progress.style.width = `${progressPercent}%`;
-            
-            // بروزرسانی زمان
-            const formatTime = (time) => {
-                const minutes = Math.floor(time / 60);
-                const seconds = Math.floor(time % 60);
-                return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
-            };
-            
-            currentTimeEl.textContent = formatTime(currentTime);
-            
-            if (!isNaN(duration)) {
-                durationEl.textContent = formatTime(duration);
+        function updateProgress() {
+            if (audio.duration) {
+                const progressPercent = (audio.currentTime / audio.duration) * 100;
+                progress.style.width = `${progressPercent}%`;
+                
+                // بروزرسانی زمان
+                const formatTime = (time) => {
+                    if (isNaN(time)) return "0:00";
+                    const minutes = Math.floor(time / 60);
+                    const seconds = Math.floor(time % 60);
+                    return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+                };
+                
+                currentTimeEl.textContent = formatTime(audio.currentTime);
+                durationEl.textContent = formatTime(audio.duration);
             }
         }
 
         // تنظیم پیشرفت آهنگ
         function setProgress(e) {
+            if (!audio.duration) return;
+            
             const width = this.clientWidth;
             const clickX = e.offsetX;
             const duration = audio.duration;
@@ -701,7 +764,7 @@
         function setVolume(e) {
             const width = this.clientWidth;
             const clickX = e.offsetX;
-            const volume = clickX / width;
+            const volume = Math.min(1, Math.max(0, clickX / width));
             
             audio.volume = volume;
             volumeProgress.style.width = `${volume * 100}%`;
@@ -718,6 +781,10 @@
             
             songs.push(song);
             
+            // نمایش پیام موفقیت
+            uploadStatus.textContent = `"${song.title}" با موفقیت آپلود شد`;
+            uploadStatus.className = 'status-message success';
+            
             // اگر اولین آهنگ است، آن را بارگذاری کن
             if (songs.length === 1) {
                 loadSong(song, 0);
@@ -728,6 +795,11 @@
 
         // بروزرسانی لیست پخش
         function updatePlaylist() {
+            if (songs.length === 0) {
+                playlist.innerHTML = '<div class="status-message">لیست پخش خالی است</div>';
+                return;
+            }
+            
             playlist.innerHTML = '';
             
             songs.forEach((song, index) => {
@@ -766,6 +838,7 @@
 
         // حذف آهنگ از لیست پخش
         function deleteSong(index) {
+            const songTitle = songs[index].title;
             songs.splice(index, 1);
             
             if (songs.length === 0) {
@@ -775,11 +848,13 @@
                 playPauseBtn.querySelector('i').classList.remove('fa-pause');
                 playPauseBtn.querySelector('i').classList.add('fa-play');
                 albumArt.classList.remove('rotating');
-                songTitle.textContent = 'نام آهنگ';
-                songArtist.textContent = 'نام هنرمند';
+                songTitle.textContent = 'هنوز آهنگی انتخاب نشده';
+                songArtist.textContent = 'یک فایل صوتی آپلود کنید';
                 progress.style.width = '0%';
                 currentTimeEl.textContent = '0:00';
                 durationEl.textContent = '0:00';
+                playerStatus.textContent = 'برای شروع، یک فایل صوتی آپلود کنید';
+                playerStatus.className = 'status-message';
             } else if (index === currentSongIndex) {
                 // اگر آهنگ جاری حذف شده
                 if (index >= songs.length) {
@@ -792,6 +867,10 @@
             }
             
             updatePlaylist();
+            
+            // نمایش پیام حذف
+            uploadStatus.textContent = `"${songTitle}" از لیست پخش حذف شد`;
+            uploadStatus.className = 'status-message';
         }
 
         // رویدادهای آپلود فایل
@@ -801,11 +880,18 @@
 
         fileInput.addEventListener('change', (e) => {
             const files = e.target.files;
+            let uploadedCount = 0;
             
             for (let i = 0; i < files.length; i++) {
                 if (files[i].type.startsWith('audio/')) {
                     addSongToPlaylist(files[i]);
+                    uploadedCount++;
                 }
+            }
+            
+            if (uploadedCount === 0 && files.length > 0) {
+                uploadStatus.textContent = 'هیچ فایل صوتی معتبری یافت نشد';
+                uploadStatus.className = 'status-message error';
             }
             
             // ریست کردن اینپوت برای امکان انتخاب فایل تکراری
@@ -827,11 +913,18 @@
             uploadArea.style.background = '';
             
             const files = e.dataTransfer.files;
+            let uploadedCount = 0;
             
             for (let i = 0; i < files.length; i++) {
                 if (files[i].type.startsWith('audio/')) {
                     addSongToPlaylist(files[i]);
+                    uploadedCount++;
                 }
+            }
+            
+            if (uploadedCount === 0 && files.length > 0) {
+                uploadStatus.textContent = 'هیچ فایل صوتی معتبری یافت نشد';
+                uploadStatus.className = 'status-message error';
             }
         });
 
@@ -863,11 +956,43 @@
                 playPauseBtn.querySelector('i').classList.remove('fa-pause');
                 playPauseBtn.querySelector('i').classList.add('fa-play');
                 albumArt.classList.add('paused');
+                playerStatus.textContent = 'پایان لیست پخش';
+                playerStatus.className = 'status-message';
+            }
+        });
+
+        audio.addEventListener('loadedmetadata', () => {
+            // بروزرسانی مدت آهنگ در لیست
+            if (songs[currentSongIndex]) {
+                const minutes = Math.floor(audio.duration / 60);
+                const seconds = Math.floor(audio.duration % 60);
+                songs[currentSongIndex].duration = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
+                updatePlaylist();
             }
         });
 
         // مقداردهی اولیه ویژوالایزر
-        createVisualizer();
+        initVisualizer();
+
+        // فعال کردن AudioContext با اولین تعامل کاربر
+        document.addEventListener('click', function initAudioContext() {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+                
+                // اتصال صدا به آنالایزر اگر آهنگی در حال پخش است
+                if (audio.src && source === null) {
+                    source = audioContext.createMediaElementSource(audio);
+                    source.connect(analyser);
+                    analyser.connect(audioContext.destination);
+                }
+            }
+            document.removeEventListener('click', initAudioContext);
+        });
+
+        // بروزرسانی سایز ویژوالایزر هنگام تغییر سایز پنجره
+        window.addEventListener('resize', initVisualizer);
     </script>
 </body>
 </html>
